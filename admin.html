@@ -116,6 +116,8 @@ const API="https://script.google.com/macros/s/AKfycbyYYefurpoEzLr5W_16t5eVcnkPve
 let token=sessionStorage.getItem("mn_t")||"",cur="dash";
 const S={products:[],customers:[],invoices:[],shop:{}};
 const E=s=>String(s==null?"":s).replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
+function phoneDigits(p){p=String(p||"").replace(/\D/g,"");if(p.startsWith("00"))p=p.slice(2);if(p.startsWith("20"))return p;if(p.startsWith("0")&&p.length===11)return "20"+p.slice(1);if(p.startsWith("1")&&p.length===10)return "20"+p;return p}
+function phoneDisplay(p){const n=phoneDigits(p);return n.startsWith("20")&&n.length===12?"0"+n.slice(2):String(p||"")}
 const $=id=>document.getElementById(id);
 const money=n=>Number(n||0).toLocaleString("ar-EG",{maximumFractionDigits:2});
 const EGP=n=>money(n)+" ج.م";
@@ -276,17 +278,17 @@ function pos(){
     catch(e){cust=null;$("c_info").textContent="مفيش عميل بالكود ده، هيتسجل عميل جديد لو كتبت الاسم"}};
   $("c_go").onclick=async()=>{
     try{
-      const r=await api("invoice.create",{items:cart.map(c=>({id:c.id,qty:c.qty,price:c.price})),customer:{code:cust&&cust.code,name:$("c_name").value,phone:$("c_phone").value},discount:$("c_disc").value,paid:$("c_paid").value,method:$("c_m").value,notes:$("c_n").value});
+      const r=await api("invoice.create",{items:cart.map(c=>({id:c.id,qty:c.qty,price:c.price})),customer:{code:cust&&cust.code,name:$("c_name").value,phone:phoneDigits($("c_phone").value)},discount:$("c_disc").value,paid:$("c_paid").value,method:$("c_m").value,notes:$("c_n").value});
       cart=[];await load();invoiceView(r.invoice);go("pos");toast("اتعملت الفاتورة ✓");
     }catch(e){toast(msg(e.message))}};
   grid();draw();
 }
-function waNum(p){p=String(p||"").replace(/\D/g,"");if(p.startsWith("00"))p=p.slice(2);else if(p.startsWith("0"))p="20"+p.slice(1);return p}
+function waNum(p){return phoneDigits(p)}
 function invoiceView(i){
   const sh=S.shop;
   const wtext=`فاتورة ${i.no} من ${sh.shopName}\nالعميل: ${i.customerName}${i.customerCode?" (كود "+i.customerCode+")":""}\n`+i.items.map(x=>`- ${x.name} × ${x.qty} = ${money(x.qty*x.price)}`).join("\n")+`\nالإجمالي: ${money(i.total)} ج.م`+(Number(i.remaining)>0?`\nالمتبقي: ${money(i.remaining)} ج.م`:"")+`\n${sh.footer||""}`;
   openM(`<div class="inv"><div class="hd"><div class="l"><i>ن</i><div><h1>${E(sh.shopName)}</h1><small>${E(sh.tagline)}</small></div></div><div class="no"><small>فاتورة</small><b>${E(i.no)}</b><small>${dt(i.ts)}</small></div></div>
-  <div class="meta"><div><small>العميل</small><b>${E(i.customerName)}</b></div><div><small>رقم العميل / الكود</small><b>${E(i.customerCode||"-")}</b>${i.phone?`<br><small>${E(i.phone)}</small>`:""}</div></div>
+  <div class="meta"><div><small>العميل</small><b>${E(i.customerName)}</b></div><div><small>رقم العميل / الكود</small><b>${E(i.customerCode||"-")}</b>${i.phone?`<br><small>${E(phoneDisplay(i.phone))}</small>`:""}</div></div>
   <table><tr><th>الصنف</th><th>مقاس/لون</th><th>الكمية</th><th>السعر</th><th>الإجمالي</th></tr>${i.items.map(x=>`<tr><td>${E(x.name)}</td><td>${E([x.size,x.color].filter(Boolean).join(" / ")||"-")}</td><td>${x.qty}</td><td>${money(x.price)}</td><td>${money(x.qty*x.price)}</td></tr>`).join("")}</table>
   <div class="tot"><div><span>المجموع</span><span>${EGP(i.subtotal)}</span></div>${Number(i.discount)?`<div><span>خصم</span><span>- ${EGP(i.discount)}</span></div>`:""}<div class="gt"><span>الإجمالي</span><span>${EGP(i.total)}</span></div><div><span>المدفوع (${E(i.method)})</span><span>${EGP(i.paid)}</span></div>${Number(i.remaining)>0?`<div style="color:var(--red)"><span>المتبقي</span><span>${EGP(i.remaining)}</span></div>`:""}</div>
   ${i.notes?`<p style="margin-top:8px;color:var(--mut)">ملاحظات: ${E(i.notes)}</p>`:""}${i.status==="ملغاة"?'<p style="color:var(--red);font-weight:800;margin-top:8px">فاتورة ملغاة</p>':""}
@@ -314,13 +316,13 @@ function invDetail(i){
 function customers(){
   $("main").innerHTML=`<h2>العملاء</h2><div class="row"><input type="search" id="cq" placeholder="بحث بالاسم أو الكود أو الموبايل..."><button class="btn" id="cadd">+ عميل جديد</button></div><div class="panel"><table id="cu"></table></div>`;
   const draw=()=>{const q=$("cq").value.trim().toLowerCase();
-    $("cu").innerHTML=`<tr><th>الكود</th><th>الاسم</th><th>الموبايل</th><th>فواتير</th><th>إجمالي المشتريات</th><th>عليه</th><th>آخر شراء</th><th></th></tr>`+S.customers.filter(c=>!q||(c.name+" "+c.code+" "+c.phone).toLowerCase().includes(q)).map(c=>`<tr><td><b>${E(c.code)}</b></td><td>${E(c.name)}</td><td>${E(c.phone)}</td><td>${c.orders}</td><td>${EGP(c.spent)}</td><td>${c.due?`<span class="badge r">${EGP(c.due)}</span>`:"-"}</td><td>${c.last?dt(c.last):"-"}</td><td><button class="btn sm" data-c="${c.code}">مشترياته</button></td></tr>`).join("")||"<tr><td>لسه مفيش عملاء. بيتسجلوا تلقائي مع أول فاتورة</td></tr>";
+    $("cu").innerHTML=`<tr><th>الكود</th><th>الاسم</th><th>الموبايل</th><th>فواتير</th><th>إجمالي المشتريات</th><th>عليه</th><th>آخر شراء</th><th></th></tr>`+S.customers.filter(c=>!q||(c.name+" "+c.code+" "+c.phone).toLowerCase().includes(q)).map(c=>`<tr><td><b>${E(c.code)}</b></td><td>${E(c.name)}</td><td>${E(phoneDisplay(c.phone))}</td><td>${c.orders}</td><td>${EGP(c.spent)}</td><td>${c.due?`<span class="badge r">${EGP(c.due)}</span>`:"-"}</td><td>${c.last?dt(c.last):"-"}</td><td><button class="btn sm" data-c="${c.code}">مشترياته</button></td></tr>`).join("")||"<tr><td>لسه مفيش عملاء. بيتسجلوا تلقائي مع أول فاتورة</td></tr>";
     $("cu").querySelectorAll("[data-c]").forEach(b=>b.onclick=()=>custView(b.dataset.c))};
   $("cq").oninput=draw;$("cadd").onclick=()=>custForm();draw();
 }
 async function custView(code){
   const r=await call("customer.get",{q:code}),c=r.customer;
-  openM(`<h2>${E(c.name)} <span class="badge">${E(c.code)}</span></h2><p>${E(c.phone)} ${E(c.address)}</p><p style="color:var(--mut)">${E(c.notes)}</p>
+  openM(`<h2>${E(c.name)} <span class="badge">${E(c.code)}</span></h2><p>${E(phoneDisplay(c.phone))} ${E(c.address)}</p><p style="color:var(--mut)">${E(c.notes)}</p>
   <div class="cards" style="margin-top:10px"><div class="k"><small>فواتير</small><b>${c.orders}</b></div><div class="k"><small>إجمالي</small><b>${EGP(c.spent)}</b></div><div class="k ${c.due?"w":""}"><small>عليه</small><b>${EGP(c.due)}</b></div></div>
   <h3 style="margin:8px 0">المشتريات السابقة</h3><table>${r.invoices.map(i=>`<tr><td>${E(i.no)}</td><td>${dt(i.ts)}</td><td style="white-space:normal">${E(i.items.map(x=>x.name+" ×"+x.qty).join("، "))}</td><td>${EGP(i.total)}</td><td><button class="btn sm" data-v="${i.no}">فاتورة</button></td></tr>`).join("")||"<tr><td>مفيش مشتريات</td></tr>"}</table>
   <div class="row" style="margin-top:14px"><button class="btn" id="x_e">تعديل البيانات</button><button class="btn sec" id="x_c">إغلاق</button></div>`,true);
@@ -329,10 +331,10 @@ async function custView(code){
 }
 function custForm(c){
   c=c||{};
-  openM(`<h2>${c.code?"تعديل عميل":"عميل جديد"}</h2><label>الاسم</label><input id="u_n" value="${E(c.name)}"><label>الموبايل</label><input id="u_p" type="tel" value="${E(c.phone)}"><label>العنوان</label><input id="u_a" value="${E(c.address)}"><label>ملاحظات</label><textarea id="u_t" rows="2">${E(c.notes)}</textarea>
+  openM(`<h2>${c.code?"تعديل عميل":"عميل جديد"}</h2><label>الاسم</label><input id="u_n" value="${E(c.name)}"><label>الموبايل</label><input id="u_p" type="tel" value="${E(phoneDisplay(c.phone))}"><label>العنوان</label><input id="u_a" value="${E(c.address)}"><label>ملاحظات</label><textarea id="u_t" rows="2">${E(c.notes)}</textarea>
   <div class="row" style="margin-top:14px"><button class="btn" id="u_s">حفظ</button><button class="btn sec" id="u_x">إلغاء</button>${c.code?'<button class="btn red" id="u_d" style="margin-right:auto">حذف</button>':""}</div>`);
   $("u_x").onclick=closeM;
-  $("u_s").onclick=async()=>{await call("customer.save",{customer:{code:c.code,name:$("u_n").value,phone:$("u_p").value,address:$("u_a").value,notes:$("u_t").value}});await load();closeM();go("customers");toast("اتحفظ ✓")};
+  $("u_s").onclick=async()=>{await call("customer.save",{customer:{code:c.code,name:$("u_n").value,phone:phoneDigits($("u_p").value),address:$("u_a").value,notes:$("u_t").value}});await load();closeM();go("customers");toast("اتحفظ ✓")};
   if(c.code)$("u_d").onclick=async()=>{if(confirm("حذف العميل؟ فواتيره هتفضل موجودة")){await call("customer.delete",{code:c.code});await load();closeM();go("customers")}};
 }
 // ---- expenses ----
@@ -346,10 +348,10 @@ async function expenses(){
 // ---- settings ----
 function settings(){
   const s=S.shop;
-  $("main").innerHTML=`<h2>الإعدادات</h2><div class="panel"><h3>بيانات المحل (بتظهر في الفاتورة والمتجر)</h3><div class="fg"><div><label>اسم المحل</label><input id="s_n" value="${E(s.shopName)}"></div><div><label>الوصف</label><input id="s_t" value="${E(s.tagline)}"></div><div><label>رقم الواتساب</label><input id="s_p" type="tel" value="${E(s.phone)}"></div><div><label>العنوان</label><input id="s_a" value="${E(s.address)}"></div><div class="full"><label>جملة آخر الفاتورة</label><input id="s_f" value="${E(s.footer)}"></div></div><button class="btn" id="s_s" style="margin-top:10px">حفظ</button></div>
+  $("main").innerHTML=`<h2>الإعدادات</h2><div class="panel"><h3>بيانات المحل (بتظهر في الفاتورة والمتجر)</h3><div class="fg"><div><label>اسم المحل</label><input id="s_n" value="${E(s.shopName)}"></div><div><label>الوصف</label><input id="s_t" value="${E(s.tagline)}"></div><div><label>رقم الواتساب</label><input id="s_p" type="tel" value="${E(phoneDisplay(s.phone))}"></div><div><label>العنوان</label><input id="s_a" value="${E(s.address)}"></div><div class="full"><label>جملة آخر الفاتورة</label><input id="s_f" value="${E(s.footer)}"></div></div><button class="btn" id="s_s" style="margin-top:10px">حفظ</button></div>
   <div class="panel"><h3>تغيير كلمة السر</h3><div class="fg"><div><label>الحالية</label><input id="w_o" type="password"></div><div><label>الجديدة (8 على الأقل)</label><input id="w_n" type="password"></div></div><button class="btn" id="w_s" style="margin-top:10px">تغيير</button></div>
   <div class="panel"><h3>رابط المتجر للزباين</h3><p><a href="/" target="_blank">${location.origin}/</a></p></div>`;
-  $("s_s").onclick=async()=>{const r=await call("settings.save",{settings:{shopName:$("s_n").value,tagline:$("s_t").value,phone:$("s_p").value,address:$("s_a").value,footer:$("s_f").value}});S.shop=r.settings;toast("اتحفظ ✓")};
+  $("s_s").onclick=async()=>{const r=await call("settings.save",{settings:{shopName:$("s_n").value,tagline:$("s_t").value,phone:phoneDigits($("s_p").value),address:$("s_a").value,footer:$("s_f").value}});S.shop=r.settings;toast("اتحفظ ✓")};
   $("w_s").onclick=async()=>{await call("password",{old:$("w_o").value,password:$("w_n").value});$("w_o").value=$("w_n").value="";toast("اتغيرت ✓")};
 }
 boot();
